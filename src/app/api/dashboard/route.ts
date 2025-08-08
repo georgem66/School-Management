@@ -1,4 +1,3 @@
-import { NextRequest } from 'next/server'
 import { createServerSupabaseClient, requireRole } from '@/lib/supabase-server'
 import { 
   createSuccessResponse, 
@@ -7,7 +6,7 @@ import {
 } from '@/lib/api-utils'
 
 // GET /api/dashboard - Get dashboard statistics and recent activities
-async function getDashboardData(_request: NextRequest) {
+async function getDashboardData() {
   const profile = await requireRole(['admin', 'teacher', 'student', 'parent'])
   const supabase = await createServerSupabaseClient()
   

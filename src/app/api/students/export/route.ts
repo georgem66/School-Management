@@ -1,4 +1,3 @@
-import { NextRequest } from 'next/server'
 import { createServerSupabaseClient, requireRole } from '@/lib/supabase-server'
 import { 
   createSuccessResponse, 
@@ -7,7 +6,7 @@ import {
 } from '@/lib/api-utils'
 
 // GET /api/students/export - Export students data
-async function exportStudents(_request: NextRequest) {
+async function exportStudents() {
   const profile = await requireRole(['admin', 'teacher'])
   const supabase = await createServerSupabaseClient()
   

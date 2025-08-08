@@ -19,13 +19,13 @@ import { cn } from '@/lib/utils'
 
 const navigation = [
   { name: 'Dashboard', href: '/dashboard', icon: Home },
-  { name: 'Students', href: '/students', icon: Users },
-  { name: 'Classes', href: '/classes', icon: Calendar },
-  { name: 'Assignments', href: '/assignments', icon: BookOpen },
-  { name: 'Messages', href: '/messages', icon: MessageSquare },
-  { name: 'Fees', href: '/fees', icon: DollarSign },
-  { name: 'Reports', href: '/reports', icon: BarChart3 },
-  { name: 'Settings', href: '/settings', icon: Settings },
+  { name: 'Students', href: '/dashboard/students', icon: Users },
+  { name: 'Classes', href: '/dashboard/classes', icon: Calendar },
+  { name: 'Assignments', href: '/dashboard/assignments', icon: BookOpen },
+  { name: 'Messages', href: '/dashboard/messages', icon: MessageSquare },
+  { name: 'Fees', href: '/dashboard/fees', icon: DollarSign },
+  { name: 'Reports', href: '/dashboard/reports', icon: BarChart3 },
+  { name: 'Settings', href: '/dashboard/settings', icon: Settings },
 ]
 
 interface SidebarProps {
