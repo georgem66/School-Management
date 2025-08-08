@@ -42,56 +42,44 @@ A modern, scalable School Management System built with Next.js, Tailwind CSS, an
 - **PDF/Excel:** jsPDF, SheetJS
 - **TypeScript:** Full type safety
 
-## 📦 Installation & Setup
+## 📦 Quick Setup
 
-### Prerequisites
-- Node.js 18+
-- npm or yarn
-- Supabase account
-
-### 1. Clone the repository
+### Option 1: Quick Setup Script (Recommended)
 ```bash
 git clone https://github.com/georgem66/School-Management.git
 cd School-Management
+./quick-setup.sh
 ```
 
-### 2. Install dependencies
+### Option 2: Manual Setup
 ```bash
+git clone https://github.com/georgem66/School-Management.git
+cd School-Management
 npm install
-```
-
-### 3. Environment Setup
-Copy the example environment file and configure your variables:
-```bash
 cp .env.local.example .env.local
-```
-
-Update `.env.local` with your Supabase credentials:
-```env
-NEXT_PUBLIC_SUPABASE_URL=your_supabase_url
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
-NEXTAUTH_URL=http://localhost:3000
-NEXTAUTH_SECRET=your-secret-key
-RESEND_API_KEY=your_resend_api_key
-```
-
-### 4. Database Setup
-The database schema is defined in `src/types/database.types.ts`. You'll need to create the following tables in your Supabase project:
-
-- `schools` - Store school information
-- `profiles` - User profiles with role-based access
-- `students` - Student information
-- `classes` - Class and subject management
-- `assignments` - Assignment tracking
-- `attendance` - Daily attendance records
-- `fees` - Fee management and tracking
-
-### 5. Run the development server
-```bash
+# Edit .env.local with your credentials
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+## 📖 Complete Setup Guide
+
+For detailed setup instructions including Supabase configuration, database setup, and deployment:
+
+**👉 [READ THE COMPLETE SETUP GUIDE](SETUP_GUIDE.md)**
+
+This comprehensive guide includes:
+- ✅ Step-by-step Supabase database setup
+- ✅ Environment configuration 
+- ✅ Email setup with Resend
+- ✅ Production deployment instructions
+- ✅ Security configuration
+- ✅ Testing procedures
+
+## 📚 Additional Documentation
+
+- **[🚀 Setup Guide](SETUP_GUIDE.md)** - Complete installation and configuration
+- **[🛠️ Troubleshooting Guide](TROUBLESHOOTING.md)** - Common issues and solutions  
+- **[🚀 Deployment Checklist](DEPLOYMENT_CHECKLIST.md)** - Production deployment guide
 
 ## 🏗️ Project Structure
 
@@ -140,6 +128,14 @@ The current MVP provides:
 - [ ] Assignment system
 - [ ] Fee management
 - [ ] Reports and analytics
+
+### Documentation ✅
+- [x] Complete setup and installation guide
+- [x] Database migration scripts
+- [x] Environment configuration templates
+- [x] Troubleshooting documentation
+- [x] Production deployment checklist
+- [x] Quick setup automation script
 
 ### Planned 📋
 - [ ] Email notifications
