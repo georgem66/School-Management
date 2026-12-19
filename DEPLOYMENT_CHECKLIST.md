@@ -1,177 +1,85 @@
 # Production Deployment Checklist
 
-This checklist ensures your EduManage School Management System is properly configured for production deployment.
+Use this checklist before putting EduManage in front of real schools. EduManage is designed to be deployed on **Vercel** (or any Node.js host) with **Supabase** as the database and auth provider.
 
-## 🔐 Security Checklist
+## 1. Supabase project
 
-### Database Security
-- [ ] Row Level Security (RLS) enabled on all tables
-- [ ] Security policies implemented and tested
-- [ ] Database password is strong (min 16 chars, mixed case, numbers, symbols)
-- [ ] Database access restricted to application only
-- [ ] Backup strategy implemented
+- [ ] Production Supabase project created (separate from staging/dev).
+- [ ] `supabase/migrations/20260808000001_edumanage_schema.sql` applied (`supabase db push` or SQL Editor).
+- [ ] Seed data applied **only** if you want the demo school; otherwise start clean.
+- [ ] Row Level Security enabled on every table (`select relname, relrowsecurity from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r';`).
+- [ ] Helper functions and RPCs (`register_school`, `get_school_stats`, `current_school_id`, `is_admin`, …) are `SECURITY DEFINER` with `SET search_path = ''`.
+- [ ] `npm run test:db` passes against a local stack (and ideally a staging project).
+- [ ] Database backups / point-in-time recovery enabled (Supabase Pro or your own schedule).
 
-### Authentication Security
-- [ ] NEXTAUTH_SECRET is cryptographically secure (32+ chars)
-- [ ] HTTPS enforced in production
-- [ ] Session timeouts configured appropriately
-- [ ] Password policies enforced
-- [ ] Multi-factor authentication available for admins
+## 2. Environment variables
 
-### API Security
-- [ ] Environment variables secured (not in code)
-- [ ] API keys have minimal required permissions
-- [ ] Rate limiting configured
-- [ ] Input validation implemented
-- [ ] SQL injection protection verified
-- [ ] CORS configured properly
+Set these in **Vercel → Project → Settings → Environment Variables** (Production and Preview as appropriate):
 
-## 🚀 Performance Checklist
+| Variable | Required | Notes |
+|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | ✅ | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | ✅ | Supabase anon/publishable key |
+| `SUPABASE_SERVICE_ROLE_KEY` | ✅ | Server-only. Needed for adding/removing member accounts. Never expose to the browser. |
+| `NEXT_PUBLIC_SITE_URL` | ✅ | Public HTTPS origin, e.g. `https://school.example.com` |
+| `DEMO_MODE` | — | Leave unset in production. `true` forces Demo Mode. |
+| `DEMO_DATA_FILE`, `DEMO_SESSION_SECRET` | — | Only relevant if you deliberately run Demo Mode |
 
-### Frontend Performance
-- [ ] Build optimized for production (`npm run build`)
-- [ ] Static assets compressed
-- [ ] Images optimized and properly sized
-- [ ] Lazy loading implemented where appropriate
-- [ ] Bundle size analyzed and optimized
+- [ ] No secrets are prefixed with `NEXT_PUBLIC_` except the URL and anon key.
+- [ ] No `.env.local` is committed (`.env*` is gitignored except `.env.example`).
 
-### Database Performance
-- [ ] Database indexes created for frequently queried columns
-- [ ] Query performance analyzed
-- [ ] Connection pooling configured
-- [ ] Database maintenance scheduled
+## 3. Supabase Auth settings
 
-### Hosting Performance
-- [ ] CDN configured for static assets
-- [ ] Caching headers set appropriately
-- [ ] Server response times < 200ms
-- [ ] Page load times < 2 seconds
+- [ ] **Site URL** set to your production origin.
+- [ ] **Redirect URLs** include `https://<your-domain>/auth/confirm`.
+- [ ] Email provider configured (custom SMTP recommended for production deliverability).
+- [ ] Password policy / minimum length set in Auth settings.
+- [ ] Decide whether email confirmation is required for new admins; the signup flow supports both.
 
-## 🌐 Deployment Configuration
+## 4. Build & deploy
 
-### Environment Variables (Production)
-- [ ] `NEXTAUTH_URL` set to production domain
-- [ ] `NEXT_PUBLIC_SUPABASE_URL` pointing to production database
-- [ ] `RESEND_API_KEY` configured for production domain
-- [ ] `NODE_ENV=production`
-- [ ] All secrets rotated from development values
+- [ ] `npm ci` succeeds from a clean checkout.
+- [ ] `npm run verify` passes locally (lint → typecheck → unit tests → production build).
+- [ ] `npm run test:e2e` passes locally (Demo Mode, desktop Chromium).
+- [ ] `npm audit` reports **0 vulnerabilities**.
+- [ ] Deploy (Vercel: import the GitHub repo; framework preset **Next.js**; build `npm run build`, install `npm ci`).
+- [ ] HTTPS is enforced (automatic on Vercel; use your own TLS elsewhere).
 
-### Domain Configuration
-- [ ] Custom domain configured and verified
-- [ ] SSL certificate installed and auto-renewal enabled
-- [ ] DNS records properly configured
-- [ ] Subdomain routing working for multi-tenancy
-- [ ] Email domain verified with Resend
+## 5. Security review
 
-### Monitoring Setup
-- [ ] Error tracking implemented (Sentry, LogRocket, etc.)
-- [ ] Performance monitoring active
-- [ ] Uptime monitoring configured
-- [ ] Database monitoring enabled
-- [ ] Alert notifications set up
+- [ ] `src/proxy.ts` guards all `/dashboard/*` routes.
+- [ ] Server actions and repositories enforce role + school scope (covered by unit tests).
+- [ ] Supabase RLS blocks cross-role and cross-tenant access (covered by `npm run test:db`).
+- [ ] `SUPABASE_SERVICE_ROLE_KEY` exists only in server-side environment variables.
+- [ ] Security headers active (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `X-Powered-By` disabled — see `next.config.ts`).
+- [ ] Demo Mode is **not** used for real student data.
+- [ ] Admin accounts use strong unique passwords.
 
-## 📊 Testing Checklist
+## 6. Post-deploy smoke test
 
-### Functionality Testing
-- [ ] All user roles can authenticate
-- [ ] School registration workflow complete
-- [ ] Student management functions working
-- [ ] Class management functions working
-- [ ] Assignment system operational
-- [ ] Attendance tracking functional
-- [ ] Fee management working
-- [ ] Report generation functional
-- [ ] Email notifications sending
+On the production URL:
 
-### Cross-Browser Testing
-- [ ] Chrome (latest 2 versions)
-- [ ] Firefox (latest 2 versions)
-- [ ] Safari (latest 2 versions)
-- [ ] Edge (latest 2 versions)
-- [ ] Mobile browsers tested
+- [ ] Landing page, `/privacy`, `/terms` load with no console errors.
+- [ ] `/signup` creates a new school and lands in an empty admin dashboard.
+- [ ] Admin can add a teacher (temporary password shown once) and the new teacher can sign in.
+- [ ] Admin can create a class, add a student with guardian, record attendance, create a fee and mark it paid.
+- [ ] Student/parent portals show only their own / linked-child data; restricted URLs redirect with the "not available for your role" notice.
+- [ ] Messages and announcements send and read correctly.
+- [ ] CSV exports download valid files.
+- [ ] Sign out clears the session and `/dashboard` redirects to `/login`.
+- [ ] `/api/health` returns `200`.
 
-### Device Testing
-- [ ] Desktop (1920x1080, 1366x768)
-- [ ] Tablet (iPad, Android tablets)
-- [ ] Mobile (iPhone, Android phones)
-- [ ] Responsive design verified
+## 7. Operations
 
-### Load Testing
-- [ ] Application handles expected concurrent users
-- [ ] Database performance under load tested
-- [ ] API endpoints tested under load
-- [ ] File upload/download tested with large files
+- [ ] Monitoring / error tracking configured (host logs or your provider).
+- [ ] Backup restore procedure tested.
+- [ ] Rollback plan: Vercel instant rollback to the previous deployment; database migrations are additive and reviewed before `supabase db push`.
+- [ ] Dependency update cadence agreed (Dependabot/Renovate + `npm audit`).
 
-## 📈 Post-Deployment
+## 8. CI
 
-### Launch Day
-- [ ] Backup created before go-live
-- [ ] Monitoring actively watched
-- [ ] Support team briefed and available
-- [ ] Rollback plan prepared
-- [ ] User communication sent
+`.github/workflows/ci.yml` runs on every push and pull request:
 
-### First Week
-- [ ] Monitor error rates and performance
-- [ ] Collect user feedback
-- [ ] Address any critical issues
-- [ ] Database performance monitored
-- [ ] Security logs reviewed
+- install → lint → typecheck → unit tests → production build → Playwright E2E (Demo Mode) → `npm audit --audit-level=high`.
 
-### Ongoing Maintenance
-- [ ] Regular security updates scheduled
-- [ ] Database maintenance planned
-- [ ] Backup verification routine established
-- [ ] Performance review meetings scheduled
-- [ ] User training materials updated
-
-## 🆘 Emergency Procedures
-
-### Rollback Plan
-- [ ] Previous version deployment ready
-- [ ] Database rollback scripts prepared
-- [ ] DNS changes documented for quick revert
-- [ ] Team contact information available
-
-### Incident Response
-- [ ] Incident response team identified
-- [ ] Communication plan for outages
-- [ ] Status page configured
-- [ ] User notification system ready
-
-## 📋 Documentation
-
-### Technical Documentation
-- [ ] Deployment procedures documented
-- [ ] Database schema documented
-- [ ] API endpoints documented
-- [ ] Troubleshooting guide updated
-
-### User Documentation
-- [ ] User manuals updated
-- [ ] Training materials prepared
-- [ ] FAQ updated with common issues
-- [ ] Video tutorials available
-
-## ✅ Final Verification
-
-Before going live, verify:
-
-1. **Complete a full user journey** as each role type
-2. **Test all critical business functions**
-3. **Verify all integrations work**
-4. **Confirm backups are working**
-5. **Test emergency procedures**
-6. **Validate monitoring and alerts**
-
----
-
-**Deployment approved by:**
-- [ ] Technical Lead: _________________ Date: _________
-- [ ] Security Review: _______________ Date: _________
-- [ ] Performance Review: ___________ Date: _________
-- [ ] Business Owner: _______________ Date: _________
-
-**Go-Live Date:** _______________
-**Go-Live Time:** _______________
-**Responsible Team:** _______________
+Keep `main` green before deploying.

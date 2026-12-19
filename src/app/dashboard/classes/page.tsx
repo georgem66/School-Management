@@ -1,271 +1,188 @@
-'use client'
+import type { Metadata } from "next";
+import Link from "next/link";
+import { BookOpen, Clock, MapPin, Search, UserRound } from "lucide-react";
+import { CreateClassButton, type TeacherOption } from "@/components/features/classes/class-dialogs";
+import { buttonVariants } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Input, Select } from "@/components/ui/form";
+import { PageHeader } from "@/components/ui/page-header";
+import { getRepo } from "@/lib/backend";
+import { GRADE_LEVELS } from "@/lib/backend/types";
+import { requireSession } from "@/lib/auth";
+import { formatSchedule, fullName } from "@/lib/format";
+import { firstParam, type SearchParams } from "@/lib/params";
 
-import { useState, useEffect } from 'react'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Card } from '@/components/ui/card'
-import { Plus, Search, Calendar, Clock, Users } from 'lucide-react'
+export const metadata: Metadata = { title: "Classes" };
 
-interface Class {
-  id: string
-  name: string
-  subject: string
-  grade_level: string
+const COPY = {
+  admin: {
+    eyebrow: "Academic programme",
+    title: "Classes",
+    description:
+      "Every class in your school with its teacher, weekly schedule and enrolled students. Open a class to manage its roster.",
+  },
   teacher: {
-    first_name: string
-    last_name: string
-    email: string
-  } | null
-  schedule: Record<string, unknown>
-  assignments: Array<{
-    id: string
-    title: string
-    due_date: string
-  }>
-  _count?: { students: number }
-}
+    eyebrow: "Teaching load",
+    title: "My classes",
+    description: "Classes assigned to you. Take attendance and set assignments for each one.",
+  },
+  student: {
+    eyebrow: "Student portal",
+    title: "My classes",
+    description: "The classes you are enrolled in this term, with teachers and schedules.",
+  },
+  parent: {
+    eyebrow: "Family portal",
+    title: "Classes",
+    description: "Classes your children are enrolled in, with teachers and weekly schedules.",
+  },
+} as const;
 
-export default function ClassesPage() {
-  const [classes, setClasses] = useState<Class[]>([])
-  const [loading, setLoading] = useState(true)
-  const [searchTerm, setSearchTerm] = useState('')
-  const [gradeFilter, setGradeFilter] = useState('')
-  const [page, setPage] = useState(1)
-  const [totalPages, setTotalPages] = useState(1)
+export default async function ClassesPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const session = await requireSession();
+  const sp = await searchParams;
+  const q = firstParam(sp.q).trim();
+  const grade = firstParam(sp.grade);
+  const repo = getRepo(session);
+  const canManage = session.role === "admin";
+  const copy = COPY[session.role];
+  const hasFilters = Boolean(q || grade);
 
-  useEffect(() => {
-    let mounted = true
-    const fetchData = async () => {
-      try {
-        const params = new URLSearchParams({
-          page: page.toString(),
-          limit: '20',
-          search: searchTerm,
-          grade_level: gradeFilter,
-        })
+  const [classes, teachersRaw] = await Promise.all([
+    repo.getClasses({ search: q, grade: grade || undefined }),
+    canManage ? repo.getPeople({ role: "teacher" }) : Promise.resolve([]),
+  ]);
 
-        const response = await fetch(`/api/classes?${params}`)
-        const data = await response.json()
-
-        if (mounted && data.data) {
-          setClasses(data.data)
-          setTotalPages(data.pagination?.pages || 1)
-        }
-      } catch (error) {
-        if (mounted) {
-          console.error('Failed to fetch classes:', error)
-        }
-      } finally {
-        if (mounted) {
-          setLoading(false)
-        }
-      }
-    }
-    
-    fetchData()
-    return () => { mounted = false }
-  }, [page, searchTerm, gradeFilter])
-
-  const handleSearch = (value: string) => {
-    setSearchTerm(value)
-    setPage(1)
-  }
-
-  const handleGradeFilter = (value: string) => {
-    setGradeFilter(value)
-    setPage(1)
-  }
-
-  if (loading) {
-    return (
-      <div className="p-6">
-        <div className="animate-pulse space-y-4">
-          <div className="h-8 bg-gray-200 rounded w-1/4"></div>
-          <div className="h-10 bg-gray-200 rounded"></div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {[...Array(6)].map((_, i) => (
-              <div key={i} className="h-48 bg-gray-200 rounded"></div>
-            ))}
-          </div>
-        </div>
-      </div>
-    )
-  }
+  const teachers: TeacherOption[] = teachersRaw.map((t) => ({
+    id: t.id,
+    name: fullName(t.firstName, t.lastName),
+  }));
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex justify-between items-center">
-        <h1 className="text-2xl font-bold text-gray-900">Classes</h1>
-        <Button>
-          <Plus className="w-4 h-4 mr-2" />
-          Create Class
-        </Button>
-      </div>
+    <div>
+      <PageHeader
+        eyebrow={copy.eyebrow}
+        title={copy.title}
+        description={copy.description}
+        actions={canManage ? <CreateClassButton teachers={teachers} /> : undefined}
+      />
 
-      {/* Filters */}
-      <Card className="p-4">
-        <div className="flex gap-4 items-center">
-          <div className="flex-1">
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
-              <Input
-                placeholder="Search classes..."
-                value={searchTerm}
-                onChange={(e) => handleSearch(e.target.value)}
-                className="pl-10"
-              />
-            </div>
+      <form method="get" className="surface mb-5 flex flex-col gap-3 p-4 sm:flex-row sm:items-end">
+        <div className="flex-1">
+          <label htmlFor="class-search" className="field-label">
+            Search
+          </label>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" aria-hidden="true" />
+            <Input
+              id="class-search"
+              name="q"
+              defaultValue={q}
+              placeholder="Class, subject, room or teacher"
+              className="pl-10"
+            />
           </div>
-          <select
-            value={gradeFilter}
-            onChange={(e) => handleGradeFilter(e.target.value)}
-            className="border rounded px-3 py-2"
-          >
-            <option value="">All Grades</option>
-            <option value="K">Kindergarten</option>
-            <option value="1">Grade 1</option>
-            <option value="2">Grade 2</option>
-            <option value="3">Grade 3</option>
-            <option value="4">Grade 4</option>
-            <option value="5">Grade 5</option>
-            <option value="6">Grade 6</option>
-            <option value="7">Grade 7</option>
-            <option value="8">Grade 8</option>
-            <option value="9">Grade 9</option>
-            <option value="10">Grade 10</option>
-            <option value="11">Grade 11</option>
-            <option value="12">Grade 12</option>
-          </select>
         </div>
-      </Card>
+        <div className="sm:w-48">
+          <label htmlFor="class-grade" className="field-label">
+            Grade
+          </label>
+          <Select id="class-grade" name="grade" defaultValue={grade}>
+            <option value="">All grades</option>
+            {GRADE_LEVELS.map((g) => (
+              <option key={g} value={g}>
+                {g}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div className="flex gap-2">
+          <button type="submit" className={buttonVariants({ variant: "ink" })}>
+            Apply
+          </button>
+          {hasFilters ? (
+            <Link href="/dashboard/classes" className={buttonVariants({ variant: "ghost" })}>
+              Clear
+            </Link>
+          ) : null}
+        </div>
+      </form>
 
-      {/* Classes Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {classes.map((classItem) => (
-          <Card key={classItem.id} className="p-6 hover:shadow-md transition-shadow">
-            <div className="flex justify-between items-start mb-4">
-              <div>
-                <h3 className="text-lg font-semibold text-gray-900">{classItem.name}</h3>
-                <p className="text-sm text-gray-600">{classItem.subject}</p>
-              </div>
-              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
-                Grade {classItem.grade_level}
-              </span>
-            </div>
-
-            <div className="space-y-3">
-              <div className="flex items-center text-sm text-gray-600">
-                <Users className="w-4 h-4 mr-2" />
-                <span>{classItem._count?.students || 0} students enrolled</span>
-              </div>
-
-              {classItem.teacher && (
-                <div className="flex items-center text-sm text-gray-600">
-                  <div className="w-6 h-6 rounded-full bg-gray-300 flex items-center justify-center mr-2">
-                    <span className="text-xs font-medium text-gray-700">
-                      {classItem.teacher.first_name[0]}{classItem.teacher.last_name[0]}
-                    </span>
-                  </div>
-                  <span>{classItem.teacher.first_name} {classItem.teacher.last_name}</span>
-                </div>
-              )}
-
-              <div className="flex items-center text-sm text-gray-600">
-                <Calendar className="w-4 h-4 mr-2" />
-                <span>{classItem.assignments.length} assignments</span>
-              </div>
-
-              {classItem.schedule && (
-                <div className="flex items-center text-sm text-gray-600">
-                  <Clock className="w-4 h-4 mr-2" />
-                  <span>Schedule configured</span>
-                </div>
-              )}
-            </div>
-
-            <div className="mt-4 pt-4 border-t border-gray-200 flex justify-between">
-              <Button variant="outline" size="sm">
-                View Details
-              </Button>
-              <Button variant="outline" size="sm">
-                Manage
-              </Button>
-            </div>
-
-            {/* Recent Assignments Preview */}
-            {classItem.assignments.length > 0 && (
-              <div className="mt-4 pt-4 border-t border-gray-200">
-                <h4 className="text-sm font-medium text-gray-700 mb-2">Recent Assignments</h4>
-                <div className="space-y-1">
-                  {classItem.assignments.slice(0, 2).map((assignment) => (
-                    <div key={assignment.id} className="flex justify-between items-center text-xs">
-                      <span className="text-gray-600 truncate">{assignment.title}</span>
-                      <span className="text-gray-500">
-                        {new Date(assignment.due_date).toLocaleDateString()}
-                      </span>
-                    </div>
-                  ))}
-                  {classItem.assignments.length > 2 && (
-                    <div className="text-xs text-blue-600">
-                      +{classItem.assignments.length - 2} more
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-          </Card>
-        ))}
-      </div>
-
-      {/* Empty State */}
-      {classes.length === 0 && !loading && (
-        <Card className="p-12 text-center">
-          <Calendar className="w-12 h-12 mx-auto text-gray-400 mb-4" />
-          <h3 className="text-lg font-medium text-gray-900 mb-2">No classes found</h3>
-          <p className="text-gray-500 mb-4">
-            {searchTerm || gradeFilter 
-              ? 'Try adjusting your search filters.' 
-              : 'Get started by creating your first class.'
+      {classes.length === 0 ? (
+        <div className="table-shell">
+          <EmptyState
+            icon={BookOpen}
+            title={hasFilters ? "No classes match those filters" : "No classes yet"}
+            description={
+              hasFilters
+                ? "Try a different search or grade level — or clear the filters."
+                : session.role === "admin"
+                  ? "Create your first class, assign a teacher and build its roster."
+                  : session.role === "teacher"
+                    ? "You are not assigned to any classes yet. An administrator can assign classes to you."
+                    : "Classes will appear here once you or your child are enrolled in them."
             }
-          </p>
-          <Button>
-            <Plus className="w-4 h-4 mr-2" />
-            Create Class
-          </Button>
-        </Card>
-      )}
+            action={
+              hasFilters ? (
+                <Link href="/dashboard/classes" className={buttonVariants({ variant: "secondary", size: "sm" })}>
+                  Clear filters
+                </Link>
+              ) : undefined
+            }
+          />
+        </div>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {classes.map((cls) => (
+            <Link
+              key={cls.id}
+              href={`/dashboard/classes/${cls.id}`}
+              className="surface group flex flex-col p-5 transition hover:-translate-y-0.5 hover:border-brand/35 hover:shadow-[var(--shadow-lift)]"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-brand">{cls.subject}</p>
+                  <h2 className="mt-1 truncate font-display text-xl font-semibold tracking-tight text-ink group-hover:text-brand-dark">
+                    {cls.name}
+                  </h2>
+                </div>
+                <span className="shrink-0 rounded-full bg-paper-deep px-2.5 py-1 text-xs font-bold text-ink-soft">
+                  {cls.gradeLevel}
+                </span>
+              </div>
 
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <Card className="p-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm text-gray-700">
-                Page <span className="font-medium">{page}</span> of{' '}
-                <span className="font-medium">{totalPages}</span>
-              </p>
-            </div>
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setPage(page - 1)}
-                disabled={page === 1}
-              >
-                Previous
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setPage(page + 1)}
-                disabled={page === totalPages}
-              >
-                Next
-              </Button>
-            </div>
-          </div>
-        </Card>
+              <dl className="mt-4 space-y-2 text-[13px] text-ink-soft">
+                <div className="flex items-center gap-2">
+                  <UserRound className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+                  <dt className="sr-only">Teacher</dt>
+                  <dd className="truncate">{cls.teacherName ?? "No teacher assigned"}</dd>
+                </div>
+                <div className="flex items-start gap-2">
+                  <Clock className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+                  <dt className="sr-only">Schedule</dt>
+                  <dd className="line-clamp-2">{formatSchedule(cls.schedule)}</dd>
+                </div>
+                {cls.room ? (
+                  <div className="flex items-center gap-2">
+                    <MapPin className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+                    <dt className="sr-only">Room</dt>
+                    <dd className="truncate">{cls.room}</dd>
+                  </div>
+                ) : null}
+              </dl>
+
+              <div className="mt-5 flex items-center justify-between border-t border-line pt-4 text-xs font-semibold text-muted">
+                <span>
+                  {cls.studentCount} {cls.studentCount === 1 ? "student" : "students"}
+                </span>
+                <span>
+                  {cls.assignmentCount} {cls.assignmentCount === 1 ? "assignment" : "assignments"}
+                </span>
+              </div>
+            </Link>
+          ))}
+        </div>
       )}
     </div>
-  )
+  );
 }

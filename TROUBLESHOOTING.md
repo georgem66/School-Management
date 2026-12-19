@@ -1,453 +1,127 @@
-# EduManage Troubleshooting Guide
+# EduManage — Troubleshooting
 
-This guide helps you resolve common issues when setting up and running the EduManage School Management System.
+Common problems and how to fix them.
 
-## 🚀 Setup Issues
+## Setup & tooling
 
-### Problem: "next: not found" when running npm commands
+### `next: not found` or the install looks broken
 
-**Symptoms:**
-- Error message: `sh: 1: next: not found`
-- Build or dev commands fail
+Check `node --version` — it must be 20.9 or newer. Then remove the `node_modules` folder and `package-lock.json`, run `npm install`, and try again.
 
-**Solution:**
+### Build fails while downloading fonts (offline / restricted network)
+
+The app loads Fraunces and Manrope through `next/font/google`, which fetches fonts at build time. Build once with network access (fonts are then cached), or build in an environment that can reach `fonts.googleapis.com`.
+
+### Playwright tests fail with "Executable doesn't exist"
+
+Install the browser once:
+
 ```bash
-# Clear node modules and reinstall
-rm -rf node_modules package-lock.json
-npm install
-
-# Verify Next.js is installed
-npx next --version
+npx playwright install chromium
 ```
 
-**Alternative Solution:**
-```bash
-# Install Next.js globally
-npm install -g next
+### E2E fails with `config.webServer was not able to start`
 
-# Or use npx instead
-npx next dev
+Port **3100** is used by the Playwright web server (separate from the dev port 3000). Stop anything already listening on 3100, then re-run:
+
+```bash
+lsof -nP -iTCP:3100 -sTCP:LISTEN
+npm run test:e2e
 ```
 
-### Problem: Node.js version compatibility issues
+### `npm run test:e2e` leaves state behind
 
-**Symptoms:**
-- Build failures with cryptic errors
-- Module compatibility warnings
-
-**Solution:**
-```bash
-# Check Node.js version
-node --version
-
-# Upgrade to Node.js 18+ if needed
-# Use Node Version Manager (nvm)
-curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.0/install.sh | bash
-nvm install 18
-nvm use 18
-```
-
-### Problem: npm audit warnings or vulnerabilities
-
-**Symptoms:**
-- Security warnings during `npm install`
-- High/critical vulnerabilities reported
-
-**Solution:**
-```bash
-# Try to fix automatically
-npm audit fix
-
-# Force fix if needed (be careful in production)
-npm audit fix --force
-
-# Check remaining issues
-npm audit
-```
-
-## 🗄️ Database Issues
-
-### Problem: Cannot connect to Supabase
-
-**Symptoms:**
-- Database connection errors
-- Authentication failures
-- API calls returning 401/403
-
-**Troubleshooting Steps:**
-
-1. **Verify Supabase URL and Key:**
-   ```bash
-   # Check your .env.local file
-   cat .env.local | grep SUPABASE
-   ```
-
-2. **Test connection manually:**
-   ```javascript
-   // In browser console or Node.js
-   const { createClient } = require('@supabase/supabase-js')
-   const supabase = createClient(
-     'your-url-here',
-     'your-anon-key-here'
-   )
-   
-   // Test query
-   supabase.from('schools').select('*').then(console.log)
-   ```
-
-3. **Check Supabase project status:**
-   - Visit Supabase dashboard
-   - Ensure project is not paused
-   - Check for service outages
-
-### Problem: Database migration errors
-
-**Symptoms:**
-- SQL errors when running migrations
-- Tables not created properly
-- Permission denied errors
-
-**Solution:**
-
-1. **Run migrations in correct order:**
-   ```sql
-   -- Always run in this order:
-   -- 1. 001_initial_schema.sql
-   -- 2. 002_enhanced_database_functions.sql  
-   -- 3. 003_communication_and_reporting.sql
-   ```
-
-2. **Check for existing tables:**
-   ```sql
-   -- See what tables exist
-   SELECT table_name FROM information_schema.tables 
-   WHERE table_schema = 'public';
-   ```
-
-3. **Reset database if needed:**
-   ```sql
-   -- CAUTION: This deletes all data
-   DROP SCHEMA public CASCADE;
-   CREATE SCHEMA public;
-   ```
-
-### Problem: Row Level Security (RLS) blocking queries
-
-**Symptoms:**
-- Empty results from database queries
-- Permission denied errors
-- Data not showing in the app
-
-**Solution:**
-
-1. **Temporarily disable RLS for testing:**
-   ```sql
-   ALTER TABLE schools DISABLE ROW LEVEL SECURITY;
-   ALTER TABLE profiles DISABLE ROW LEVEL SECURITY;
-   -- (Disable for other tables as needed)
-   ```
-
-2. **Check existing policies:**
-   ```sql
-   SELECT schemaname, tablename, policyname, roles, cmd, qual 
-   FROM pg_policies;
-   ```
-
-3. **Create basic policies:**
-   ```sql
-   -- Allow all operations for authenticated users (for testing)
-   CREATE POLICY "Allow all for authenticated users" ON schools
-   FOR ALL USING (auth.role() = 'authenticated');
-   ```
-
-## 🔐 Authentication Issues
-
-### Problem: NextAuth configuration errors
-
-**Symptoms:**
-- Redirect loops on login
-- "Configuration invalid" errors
-- Session not persisting
-
-**Troubleshooting Steps:**
-
-1. **Verify NEXTAUTH_SECRET:**
-   ```bash
-   # Generate a new secret
-   openssl rand -base64 32
-   
-   # Update .env.local
-   NEXTAUTH_SECRET=your-new-secret-here
-   ```
-
-2. **Check NEXTAUTH_URL:**
-   ```bash
-   # For development
-   NEXTAUTH_URL=http://localhost:3000
-   
-   # For production
-   NEXTAUTH_URL=https://yourdomain.com
-   ```
-
-3. **Clear browser cookies:**
-   - Clear all cookies for localhost:3000
-   - Clear browser cache
-   - Try incognito/private mode
-
-### Problem: Supabase Auth integration issues
-
-**Symptoms:**
-- Users can't register
-- Login redirects fail
-- User data not syncing
-
-**Solution:**
-
-1. **Check Supabase Auth settings:**
-   - Go to Authentication → Settings
-   - Verify Site URL is correct
-   - Check redirect URLs are whitelisted
-
-2. **Verify auth flow:**
-   ```javascript
-   // Test Supabase auth directly
-   const { data, error } = await supabase.auth.signUp({
-     email: 'test@example.com',
-     password: 'testpassword123'
-   })
-   console.log(data, error)
-   ```
-
-## 📧 Email Issues
-
-### Problem: Emails not sending
-
-**Symptoms:**
-- No email notifications
-- Registration emails not arriving
-- Password reset emails missing
-
-**Troubleshooting Steps:**
-
-1. **Verify Resend API key:**
-   ```bash
-   # Check your API key format
-   echo $RESEND_API_KEY
-   # Should start with "re_"
-   ```
-
-2. **Test Resend connection:**
-   ```bash
-   curl -X POST 'https://api.resend.com/emails' \
-     -H 'Authorization: Bearer YOUR_API_KEY' \
-     -H 'Content-Type: application/json' \
-     -d '{
-       "from": "onboarding@yourdomain.com",
-       "to": ["test@example.com"],
-       "subject": "Test Email",
-       "html": "<p>Test message</p>"
-     }'
-   ```
-
-3. **Check sender domain:**
-   - Verify domain in Resend dashboard
-   - Ensure DNS records are configured
-   - Check spam folder
-
-## 🖥️ Frontend Issues
-
-### Problem: Styles not loading properly
-
-**Symptoms:**
-- Unstyled content
-- Layout broken
-- Tailwind classes not working
-
-**Solution:**
-
-1. **Rebuild CSS:**
-   ```bash
-   rm -rf .next
-   npm run build
-   ```
-
-2. **Check Tailwind configuration:**
-   ```bash
-   # Verify tailwind.config.js exists
-   ls -la tailwind.config.js
-   
-   # Check PostCSS config
-   ls -la postcss.config.mjs
-   ```
-
-### Problem: Component errors or missing UI elements
-
-**Symptoms:**
-- White screen of death
-- Component not rendering
-- JavaScript errors in console
-
-**Troubleshooting:**
-
-1. **Check browser console:**
-   - Open Developer Tools (F12)
-   - Look for JavaScript errors
-   - Check Network tab for failed requests
-
-2. **Verify component imports:**
-   ```javascript
-   // Check import statements
-   import Component from '@/components/Component'
-   ```
-
-3. **Clear Next.js cache:**
-   ```bash
-   rm -rf .next
-   npm run dev
-   ```
-
-## 🚀 Performance Issues
-
-### Problem: Slow page loading
-
-**Symptoms:**
-- Pages take >3 seconds to load
-- Database queries are slow
-- High CPU usage
-
-**Solutions:**
-
-1. **Optimize database queries:**
-   ```sql
-   -- Add indexes for frequently queried columns
-   CREATE INDEX idx_students_school_id ON students(school_id);
-   CREATE INDEX idx_classes_teacher_id ON classes(teacher_id);
-   ```
-
-2. **Enable Next.js optimizations:**
-   ```javascript
-   // next.config.js
-   module.exports = {
-     compress: true,
-     poweredByHeader: false,
-     generateEtags: false,
-   }
-   ```
-
-3. **Monitor Supabase performance:**
-   - Check Supabase dashboard → Database → Performance
-   - Look for slow queries
-   - Optimize based on recommendations
-
-## 🌐 Deployment Issues
-
-### Problem: Vercel deployment fails
-
-**Symptoms:**
-- Build fails on Vercel
-- Environment variables not working
-- 500 errors in production
-
-**Solution:**
-
-1. **Check build logs:**
-   - View detailed build logs in Vercel dashboard
-   - Look for specific error messages
-
-2. **Verify environment variables:**
-   - Ensure all required variables are set in Vercel
-   - No typos in variable names
-   - Values are properly formatted
-
-3. **Test build locally:**
-   ```bash
-   npm run build
-   npm start
-   ```
-
-### Problem: Custom domain not working
-
-**Symptoms:**
-- Domain doesn't redirect to app
-- SSL certificate errors
-- Subdomain routing broken
-
-**Solution:**
-
-1. **Check DNS configuration:**
-   - Verify A/CNAME records point to Vercel
-   - Wait for DNS propagation (up to 24 hours)
-
-2. **Configure domain in Vercel:**
-   - Add domain in Vercel dashboard
-   - Wait for SSL certificate provisioning
-
-## 📱 Mobile Issues
-
-### Problem: Mobile layout broken
-
-**Symptoms:**
-- Content overflows on mobile
-- Navigation doesn't work
-- Touch interactions broken
-
-**Solution:**
-
-1. **Test responsive design:**
-   ```bash
-   # Use browser dev tools
-   # Test various screen sizes
-   # Check touch targets are large enough
-   ```
-
-2. **Fix common mobile issues:**
-   ```css
-   /* Ensure proper viewport */
-   <meta name="viewport" content="width=device-width, initial-scale=1" />
-   
-   /* Fix touch targets */
-   .button {
-     min-height: 44px;
-     min-width: 44px;
-   }
-   ```
-
-## 🆘 Getting More Help
-
-### Debug Information to Include
-
-When asking for help, include:
-
-1. **System Information:**
-   ```bash
-   node --version
-   npm --version
-   cat package.json | grep version
-   ```
-
-2. **Error Messages:**
-   - Full error text
-   - Stack traces
-   - Browser console errors
-
-3. **Configuration:**
-   - Environment setup (without secrets)
-   - Relevant config files
-   - Steps to reproduce
-
-### Support Channels
-
-- **GitHub Issues**: [Create an issue](https://github.com/georgem66/School-Management/issues)
-- **Documentation**: Check README.md and SETUP_GUIDE.md
-- **Community**: Join discussions in GitHub Discussions
-
-### Emergency Contacts
-
-For critical production issues:
-- Check system status pages (Supabase, Vercel, Resend)
-- Review monitoring alerts
-- Have rollback plan ready
+E2E runs against its own store (`.data/e2e-demo.json`) and recreates it at start-up; your Demo Mode data in `.data/demo-store.json` is untouched. Screenshots and traces for failures are written to `test-results/` and the HTML report to `playwright-report/` (both gitignored).
 
 ---
 
-**Need more help?** Create a detailed issue with your system information, error messages, and steps to reproduce the problem.
+## Runtime mode
+
+### The app shows Demo Mode even though I set Supabase variables
+
+- Variables must be in `.env.local` (or the host's environment) and the dev/prod server must be **restarted** after editing.
+- Both `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` must be non-empty.
+- `DEMO_MODE=true` (or `1` / `yes`) forces Demo Mode even when Supabase variables exist — remove it.
+- On Vercel, set the variables for the correct environment (Production/Preview) and redeploy.
+
+### I want Demo Mode on a machine that has Supabase variables
+
+```env
+DEMO_MODE=true
+```
+
+### Demo data looks stale or I want to start over
+
+Stop the server and delete the store file `.data/demo-store.json`. It is re-seeded on the next request.
+
+On Vercel the store lives in `/tmp/edumanage-demo.json` and resets on cold starts. Set `DEMO_DATA_FILE` to override the path.
+
+---
+
+## Supabase Mode
+
+### Sign-in fails with "Invalid login credentials" for a seeded account
+
+The seed data has not been applied to that database. Locally run `npm run db:reset`; on Supabase Cloud run `supabase/seed.sql` against the project. Seeded password is `demo1234`.
+
+### Queries fail with `permission denied for table ...` or `infinite recursion detected in policy`
+
+The migration was not applied (or an older schema is present). Apply `supabase/migrations/20260808000001_edumanage_schema.sql` and confirm RLS policies and helper functions exist:
+
+```bash
+npm run db:reset       # local
+npm run test:db        # verifies RLS, auth, RPCs
+```
+
+### Admin can add a person but the account is not created
+
+`SUPABASE_SERVICE_ROLE_KEY` is missing or wrong in `.env.local`. It is required server-side for creating/deleting member auth accounts. Never prefix it with `NEXT_PUBLIC_`.
+
+### Signup says "Check your inbox" but no email arrives
+
+Supabase's built-in email service is rate-limited and only delivers to project members. Check spam, or for local development disable **Authentication → Providers → Email → Confirm email** (or use Mailpit at <http://127.0.0.1:54324> with local Supabase). With confirmation disabled, signup creates the school immediately.
+
+### Confirmation / reset links go to the wrong address
+
+Set `NEXT_PUBLIC_SITE_URL` to your origin and add `${origin}/auth/confirm` to **Authentication → URL Configuration → Redirect URLs**.
+
+### Signup fails with a subdomain error
+
+Subdomains must be 3–32 characters of lowercase letters, digits and hyphens, start and end with a letter or digit, and be unique across schools. Pick another one.
+
+### Local Supabase won't start
+
+- Make sure Docker Desktop is running (`docker info`).
+- Check ports 54321–54324 are free.
+- First `supabase start` downloads images and can take several minutes.
+- Restart the stack with `npm run db:stop`, `npm run db:start`, then `npm run db:reset`.
+
+### `npm run test:db` reports skipped or fails immediately
+
+It needs three env vars exported in the same shell: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`. Use the values from `supabase status -o env` (see [SETUP_GUIDE.md](SETUP_GUIDE.md) §3).
+
+---
+
+## UI & features
+
+### A dashboard page redirects to `/dashboard?denied=1`
+
+That page is not available for the signed-in role. For example, teachers and students cannot open **People**, **Reports** or **Settings**. Sign in as an admin to use them.
+
+### A student/parent sees only one child or one record
+
+That is expected: students see their own record and parents see only linked children. Other records return 404 by URL.
+
+### CSV export downloads an empty or unexpected file
+
+Exports are generated server-side from the caller's permitted scope (`/api/export/students`, `/api/export/fees`, `/api/export/attendance`). Check the filters on the page and that you are signed in with an authorised role.
+
+### Styling looks unstyled after switching branches
+
+Clear the Next.js cache (delete the `.next` folder) and restart `npm run dev`.
+
+---
+
+## Still stuck?
+
+Open an issue with your runtime mode (Demo/Supabase), Node version, browser, the exact command you ran and the full error output.

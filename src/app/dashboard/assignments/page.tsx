@@ -1,246 +1,260 @@
-'use client'
+import type { Metadata } from "next";
+import Link from "next/link";
+import { CalendarClock, ListChecks, Search } from "lucide-react";
+import {
+  CreateAssignmentButton,
+  DeleteAssignmentButton,
+  EditAssignmentButton,
+  type ClassChoice,
+} from "@/components/features/assignments/assignment-dialogs";
+import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Input, Select } from "@/components/ui/form";
+import { PageHeader } from "@/components/ui/page-header";
+import { AssignmentBadge } from "@/components/ui/status-badge";
+import { getRepo } from "@/lib/backend";
+import { requireSession } from "@/lib/auth";
+import { formatDateTime } from "@/lib/format";
+import { firstParam, type SearchParams } from "@/lib/params";
 
-import { useState, useEffect } from 'react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { 
-  Search,
-  Plus,
-  Filter,
-  Calendar,
-  BookOpen,
-  Users,
-  Clock,
-  AlertCircle
-} from 'lucide-react'
+export const metadata: Metadata = { title: "Assignments" };
 
-interface Assignment {
-  id: string
-  title: string
-  description: string | null
-  due_date: string
-  created_at: string
-  class: {
-    id: string
-    name: string
-    subject: string
-    grade_level: string
-  }
-  teacher?: {
-    first_name: string
-    last_name: string
-  }
+const COPY = {
+  admin: {
+    eyebrow: "Coursework",
+    title: "Assignments",
+    description: "Every assignment set across the school. Post new work, adjust deadlines or remove old tasks.",
+  },
+  teacher: {
+    eyebrow: "Coursework",
+    title: "Assignments",
+    description: "Work set for the classes you teach. Post new assignments and track what's upcoming or past due.",
+  },
+  student: {
+    eyebrow: "Student portal",
+    title: "My assignments",
+    description: "Everything set for your classes, with deadlines and point values.",
+  },
+  parent: {
+    eyebrow: "Family portal",
+    title: "Assignments",
+    description: "Work set for your children's classes, with deadlines and point values.",
+  },
+} as const;
+
+function isStatusFilter(value: string): value is "upcoming" | "overdue" {
+  return value === "upcoming" || value === "overdue";
 }
 
-export default function AssignmentsPage() {
-  const [assignments, setAssignments] = useState<Assignment[]>([])
-  const [loading, setLoading] = useState(true)
-  const [searchQuery, setSearchQuery] = useState('')
-  const [statusFilter, setStatusFilter] = useState<'all' | 'upcoming' | 'overdue'>('all')
+export default async function AssignmentsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const session = await requireSession();
+  const sp = await searchParams;
+  const q = firstParam(sp.q).trim();
+  const statusParam = firstParam(sp.status);
+  const status = isStatusFilter(statusParam) ? statusParam : undefined;
+  const role = session.role;
+  const isStaff = role === "admin" || role === "teacher";
+  const copy = COPY[role];
+  const hasFilters = Boolean(q || status);
+  const repo = getRepo(session);
 
-  useEffect(() => {
-    fetchAssignments()
-  }, [searchQuery, statusFilter])
+  const [assignments, classes] = await Promise.all([
+    repo.getAssignments({ search: q, status: status ?? "all" }),
+    isStaff ? repo.getClasses() : Promise.resolve([]),
+  ]);
 
-  const fetchAssignments = async () => {
-    try {
-      setLoading(true)
-      const params = new URLSearchParams()
-      if (searchQuery) params.set('search', searchQuery)
-      if (statusFilter !== 'all') params.set('status', statusFilter)
-      
-      const response = await fetch(`/api/assignments?${params.toString()}`)
-      const result = await response.json()
-      
-      if (result.success) {
-        setAssignments(result.data)
-      } else {
-        console.error('Failed to fetch assignments:', result.error)
-      }
-    } catch (error) {
-      console.error('Error fetching assignments:', error)
-    } finally {
-      setLoading(false)
-    }
-  }
+  const manageable: ClassChoice[] = classes
+    .filter((cls) => role === "admin" || cls.teacherId === session.id)
+    .map((cls) => ({ id: cls.id, name: cls.name, gradeLevel: cls.gradeLevel }));
+  const manageableIds = new Set(manageable.map((cls) => cls.id));
 
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString)
-    return date.toLocaleDateString('en-US', { 
-      year: 'numeric', 
-      month: 'short', 
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    })
-  }
-
-  const isOverdue = (dueDateString: string) => {
-    return new Date(dueDateString) < new Date()
-  }
-
-  const getStatusIcon = (assignment: Assignment) => {
-    if (isOverdue(assignment.due_date)) {
-      return <AlertCircle className="h-4 w-4 text-red-500" />
-    }
-    return <Clock className="h-4 w-4 text-blue-500" />
-  }
+  const overdue = assignments.filter((a) => a.status === "overdue").length;
+  const upcoming = assignments.filter((a) => a.status === "upcoming").length;
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Assignments</h1>
-          <p className="text-muted-foreground">
-            Manage and track class assignments and submissions
-          </p>
-        </div>
-        <Button>
-          <Plus className="mr-2 h-4 w-4" />
-          New Assignment
-        </Button>
-      </div>
+    <div>
+      <PageHeader
+        eyebrow={copy.eyebrow}
+        title={copy.title}
+        description={copy.description}
+        actions={isStaff ? <CreateAssignmentButton classes={manageable} /> : undefined}
+      />
 
-      {/* Filters */}
-      <div className="flex flex-col sm:flex-row gap-4">
-        <div className="relative flex-1">
-          <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Search assignments..."
-            className="pl-8"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
+      {isStaff && manageable.length === 0 ? (
+        <Alert tone="info" className="mb-5">
+          {role === "admin"
+            ? "Create a class first — assignments are always set for a class."
+            : "You aren't assigned to any classes yet, so you can't post assignments. An administrator can assign classes to you."}
+        </Alert>
+      ) : null}
+
+      <form method="get" className="surface mb-5 flex flex-col gap-3 p-4 sm:flex-row sm:items-end">
+        <div className="flex-1">
+          <label htmlFor="assignment-search" className="field-label">
+            Search
+          </label>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" aria-hidden="true" />
+            <Input id="assignment-search" name="q" defaultValue={q} placeholder="Title, instructions or class" className="pl-10" />
+          </div>
+        </div>
+        <div className="sm:w-48">
+          <label htmlFor="assignment-status" className="field-label">
+            Status
+          </label>
+          <Select id="assignment-status" name="status" defaultValue={status ?? ""}>
+            <option value="">All</option>
+            <option value="upcoming">Upcoming</option>
+            <option value="overdue">Past due</option>
+          </Select>
         </div>
         <div className="flex gap-2">
-          <Button 
-            variant={statusFilter === 'all' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setStatusFilter('all')}
-          >
-            <Filter className="mr-2 h-4 w-4" />
-            All
-          </Button>
-          <Button 
-            variant={statusFilter === 'upcoming' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setStatusFilter('upcoming')}
-          >
-            <Clock className="mr-2 h-4 w-4" />
-            Upcoming
-          </Button>
-          <Button 
-            variant={statusFilter === 'overdue' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setStatusFilter('overdue')}
-          >
-            <AlertCircle className="mr-2 h-4 w-4" />
-            Overdue
-          </Button>
+          <button type="submit" className={buttonVariants({ variant: "ink" })}>
+            Apply
+          </button>
+          {hasFilters ? (
+            <Link href="/dashboard/assignments" className={buttonVariants({ variant: "ghost" })}>
+              Clear
+            </Link>
+          ) : null}
         </div>
-      </div>
+      </form>
 
-      {/* Assignments List */}
-      {loading ? (
-        <div className="grid gap-4">
-          {[...Array(6)].map((_, i) => (
-            <Card key={i} className="animate-pulse">
-              <CardContent className="pt-6">
-                <div className="space-y-3">
-                  <div className="h-4 bg-gray-200 rounded w-3/4"></div>
-                  <div className="h-3 bg-gray-200 rounded w-1/2"></div>
-                  <div className="h-3 bg-gray-200 rounded w-1/4"></div>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+      {assignments.length === 0 ? (
+        <div className="table-shell">
+          <EmptyState
+            icon={ListChecks}
+            title={hasFilters ? "No assignments match those filters" : "No assignments yet"}
+            description={
+              hasFilters
+                ? "Try a different search or status — or clear the filters."
+                : isStaff
+                  ? role === "admin"
+                    ? "Post the first assignment for a class. Students and parents will see it in their portals right away."
+                    : "Post an assignment for one of your classes. Enrolled students will see it straight away."
+                  : "When teachers set work for your classes, it will show up here with its deadline."
+            }
+            action={
+              hasFilters ? (
+                <Link href="/dashboard/assignments" className={buttonVariants({ variant: "secondary", size: "sm" })}>
+                  Clear filters
+                </Link>
+              ) : undefined
+            }
+          />
         </div>
-      ) : assignments.length === 0 ? (
-        <Card>
-          <CardContent className="flex flex-col items-center justify-center py-12">
-            <BookOpen className="h-12 w-12 text-muted-foreground mb-4" />
-            <h3 className="text-lg font-medium mb-2">No assignments found</h3>
-            <p className="text-muted-foreground text-center mb-4">
-              {searchQuery || statusFilter !== 'all' 
-                ? 'Try adjusting your search or filters' 
-                : 'Create your first assignment to get started'}
-            </p>
-            <Button>
-              <Plus className="mr-2 h-4 w-4" />
-              Create Assignment
-            </Button>
-          </CardContent>
-        </Card>
+      ) : isStaff ? (
+        <div className="table-shell">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line px-4 py-3 text-xs font-semibold text-muted">
+            <span>
+              {assignments.length} {assignments.length === 1 ? "assignment" : "assignments"}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-1.5 w-1.5 rounded-full bg-brand" aria-hidden="true" />
+              {upcoming} upcoming
+            </span>
+            {overdue > 0 ? (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-terracotta" aria-hidden="true" />
+                {overdue} past due
+              </span>
+            ) : null}
+          </div>
+          <div className="overflow-x-auto">
+            <table className="data-table min-w-[820px]">
+              <thead>
+                <tr>
+                  <th scope="col">Assignment</th>
+                  <th scope="col">Class</th>
+                  <th scope="col">Due</th>
+                  <th scope="col">Points</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" className="text-right">
+                    <span className="sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {assignments.map((assignment) => {
+                  const canManage = manageableIds.has(assignment.classId);
+                  return (
+                    <tr key={assignment.id}>
+                      <td className="max-w-[22rem]">
+                        <p className="font-bold text-ink">{assignment.title}</p>
+                        {assignment.description ? (
+                          <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-muted">{assignment.description}</p>
+                        ) : null}
+                      </td>
+                      <td>
+                        <Link
+                          href={`/dashboard/classes/${assignment.classId}`}
+                          className="text-[13px] font-semibold text-ink-soft hover:text-brand hover:underline"
+                        >
+                          {assignment.className}
+                        </Link>
+                      </td>
+                      <td className="whitespace-nowrap text-[13px]">{formatDateTime(assignment.dueDate)}</td>
+                      <td className="tabular-nums text-[13px]">{assignment.totalPoints}</td>
+                      <td>
+                        <AssignmentBadge status={assignment.status} />
+                      </td>
+                      <td>
+                        <div className="flex justify-end gap-0.5">
+                          {canManage ? (
+                            <>
+                              <EditAssignmentButton
+                                key={`edit-${assignment.id}-${assignment.dueDate}`}
+                                assignment={assignment}
+                                classes={manageable}
+                              />
+                              <DeleteAssignmentButton id={assignment.id} title={assignment.title} />
+                            </>
+                          ) : (
+                            <span className="px-2 text-xs text-faint" title="Only this class's teacher or an administrator can change it">
+                              View only
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
       ) : (
-        <div className="grid gap-4">
+        <ul className="space-y-3">
           {assignments.map((assignment) => (
-            <Card key={assignment.id} className="hover:shadow-md transition-shadow">
-              <CardHeader className="pb-3">
-                <div className="flex items-start justify-between">
-                  <div className="space-y-1">
-                    <CardTitle className="text-lg">
-                      {assignment.title}
-                    </CardTitle>
-                    <div className="flex items-center gap-4 text-sm text-muted-foreground">
-                      <div className="flex items-center gap-1">
-                        <Calendar className="h-3 w-3" />
-                        <span>Class: {assignment.class.name}</span>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <BookOpen className="h-3 w-3" />
-                        <span>{assignment.class.subject}</span>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <Users className="h-3 w-3" />
-                        <span>Grade {assignment.class.grade_level}</span>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {getStatusIcon(assignment)}
-                    <div className="text-right">
-                      <div className="text-sm font-medium">
-                        Due: {formatDate(assignment.due_date)}
-                      </div>
-                      <div className={`text-xs ${
-                        isOverdue(assignment.due_date) 
-                          ? 'text-red-500' 
-                          : 'text-muted-foreground'
-                      }`}>
-                        {isOverdue(assignment.due_date) ? 'Overdue' : 'Upcoming'}
-                      </div>
-                    </div>
-                  </div>
+            <li key={assignment.id} className="surface flex flex-col gap-3 p-5 sm:flex-row sm:items-start sm:justify-between">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-display text-lg font-semibold leading-snug tracking-tight text-ink">{assignment.title}</h2>
+                  <AssignmentBadge status={assignment.status} />
                 </div>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-3">
-                  {assignment.description && (
-                    <p className="text-sm text-muted-foreground line-clamp-2">
-                      {assignment.description}
-                    </p>
-                  )}
-                  <div className="flex justify-between items-center">
-                    <div className="flex gap-2">
-                      <Button size="sm" variant="outline">
-                        Edit
-                      </Button>
-                      <Button size="sm" variant="outline">
-                        View Submissions
-                      </Button>
-                    </div>
-                    <span className="text-xs text-muted-foreground">
-                      Created {formatDate(assignment.created_at)}
-                    </span>
-                  </div>
+                {assignment.description ? (
+                  <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-ink-soft">{assignment.description}</p>
+                ) : null}
+                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted">
+                  <Link
+                    href={`/dashboard/classes/${assignment.classId}`}
+                    className="font-semibold text-brand hover:underline"
+                  >
+                    {assignment.className}
+                  </Link>
+                  <span className="inline-flex items-center gap-1.5">
+                    <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
+                    Due {formatDateTime(assignment.dueDate)}
+                  </span>
+                  <Badge tone="neutral">{assignment.totalPoints} points</Badge>
                 </div>
-              </CardContent>
-            </Card>
+              </div>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
     </div>
-  )
+  );
 }
